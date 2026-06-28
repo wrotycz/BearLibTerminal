@@ -187,6 +187,8 @@ namespace BearLibTerminal
         id m_window;
         id m_view;
         id m_autorelease_pool;
+        NSRect m_pre_fullscreen_frame;
+        NSUInteger m_pre_fullscreen_style_mask;
     };
     
     CocoaWindow::Impl::Impl(EventHandler handler):
@@ -196,7 +198,9 @@ namespace BearLibTerminal
         m_has_been_shown(false),
         m_window(nil),
         m_view(nil),
-        m_autorelease_pool(nil)
+        m_autorelease_pool(nil),
+        m_pre_fullscreen_frame(NSZeroRect),
+        m_pre_fullscreen_style_mask(0)
     { }
     
     void CocoaWindow::Impl::HandleApplicationDidBecomeActive()
@@ -297,10 +301,13 @@ namespace BearLibTerminal
                 // to match behaviour of other platforms.
                 if (pos.x < 0 || pos.y < 0 || pos.x >= rect.size.width || pos.y >= rect.size.height)
                     break;
-                
+
+                // Convert from point coordinates to pixel coordinates
+                // so that mouse position matches the Retina viewport dimensions.
+                CGFloat scale = [m_view backingScaleFactor];
                 Event event{TK_MOUSE_MOVE};
-                event[TK_MOUSE_PIXEL_X] = pos.x;
-                event[TK_MOUSE_PIXEL_Y] = rect.size.height - pos.y;
+                event[TK_MOUSE_PIXEL_X] = pos.x * scale;
+                event[TK_MOUSE_PIXEL_Y] = (rect.size.height - pos.y) * scale;
                 m_handler(std::move(event));
                 break;
             }
@@ -325,12 +332,14 @@ namespace BearLibTerminal
     {
         if (m_resizeable)
         {
-            NSRect frame = [[m_window contentView] frame];
-            m_handler({TK_RESIZED, {{TK_WIDTH, frame.size.width}, {TK_HEIGHT, frame.size.height}}});
+            NSView* view = [m_window contentView];
+            NSRect bounds = [view bounds];
+            NSRect backing = [view convertRectToBacking:bounds];
+            m_handler({TK_RESIZED, {{TK_WIDTH, (int)backing.size.width}, {TK_HEIGHT, (int)backing.size.height}}});
             m_handler(TK_INVALIDATE);
             m_handler(TK_REDRAW);
         }
-        
+
         [m_window updateTrackingAreas];
     }
     
@@ -414,7 +423,11 @@ namespace BearLibTerminal
         m_impl->m_view = [[NSOpenGLView alloc] initWithFrame:NSZeroRect pixelFormat:pixFmt];
         if (m_impl->m_view == nil)
             throw std::runtime_error("Failed to create OpenGL view");
-        
+
+        // Enable Retina/HiDPI rendering so the OpenGL framebuffer
+        // is allocated at native pixel resolution, not point resolution.
+        [m_impl->m_view setWantsBestResolutionOpenGLSurface:YES];
+
         [m_impl->m_window setContentView:m_impl->m_view];
         [[m_impl->m_view openGLContext] makeCurrentContext];
         
@@ -437,8 +450,18 @@ namespace BearLibTerminal
 	
     void CocoaWindow::Destroy()
     {
-        // NOTE: exit fullscreen here
-		
+        // Restore window level if we were in fullscreen, so the window
+        // can be properly closed and deallocated.
+        if (m_fullscreen)
+        {
+            [m_impl->m_window setLevel:NSNormalWindowLevel];
+            NSUInteger styleMask = m_impl->m_pre_fullscreen_style_mask;
+            if (styleMask != 0)
+            {
+                [m_impl->m_window setStyleMask:styleMask];
+            }
+        }
+
         if (m_impl->m_view != nil)
         {
             [m_impl->m_view release];
@@ -466,8 +489,12 @@ namespace BearLibTerminal
     
     Size CocoaWindow::GetActualSize()
     {
-        NSRect frame = [[m_impl->m_window contentView] frame];
-        return Size(frame.size.width, frame.size.height);
+        // Return pixel dimensions (backing store) instead of point dimensions
+        // so that Retina/HiDPI displays render at native resolution.
+        NSView* view = [m_impl->m_window contentView];
+        NSRect bounds = [view bounds];
+        NSRect backing = [view convertRectToBacking:bounds];
+        return Size(backing.size.width, backing.size.height);
     }
     
     void CocoaWindow::SetTitle(const std::wstring& title)
@@ -572,7 +599,45 @@ namespace BearLibTerminal
     
     void CocoaWindow::SetFullscreen(bool fullscreen)
     {
-        LOG(Error, "CocoaWindow::SetFullscreen: not yet implemented");
+        if (m_fullscreen == fullscreen)
+            return;
+
+        if (fullscreen)
+        {
+            // Save current window state before going fullscreen.
+            m_impl->m_pre_fullscreen_frame = [m_impl->m_window frame];
+            m_impl->m_pre_fullscreen_style_mask = [m_impl->m_window styleMask];
+
+            // Determine which screen the window is currently on.
+            NSScreen* screen = [m_impl->m_window screen];
+            if (!screen)
+                screen = [NSScreen mainScreen];
+            NSRect screenFrame = [screen frame];
+
+            // Switch to a borderless window that covers the entire screen.
+            // This matches the behaviour of the X11 and WinAPI backends.
+            [m_impl->m_window setStyleMask:NSBorderlessWindowMask];
+            [m_impl->m_window setFrame:screenFrame display:YES];
+            [m_impl->m_window setLevel:NSMainMenuWindowLevel + 1];
+            [m_impl->m_window makeKeyAndOrderFront:nil];
+        }
+        else
+        {
+            // Restore the window to its pre-fullscreen appearance.
+            NSUInteger styleMask = m_impl->m_pre_fullscreen_style_mask;
+            [m_impl->m_window setStyleMask:styleMask];
+            [m_impl->m_window setFrame:m_impl->m_pre_fullscreen_frame display:YES];
+            [m_impl->m_window setLevel:NSNormalWindowLevel];
+
+            // Restore zoom/fullscreen button state
+            [m_impl->m_window standardWindowButton:NSWindowZoomButton].hidden = !m_resizeable;
+            [m_impl->m_window standardWindowButton:NSWindowFullScreenButton].hidden = !m_resizeable;
+        }
+
+        m_fullscreen = fullscreen;
+
+        // Notify the application that the window size has changed.
+        m_impl->HandleWindowDidResize();
     }
     
     void CocoaWindow::SetCursorVisibility(bool visible)
