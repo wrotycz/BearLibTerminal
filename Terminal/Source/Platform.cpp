@@ -49,6 +49,8 @@
 
 #if defined(__APPLE__)
 #include "CocoaWindow.h"
+#include <mach-o/dyld.h>
+#include <sys/param.h>
 #endif
 
 #if defined(GetCurrentDirectory)
@@ -341,9 +343,21 @@ namespace BearLibTerminal
 		WCHAR buffer[buffer_size];
 		DWORD rc = ::GetModuleFileNameW(nullptr, buffer, buffer_size);
 		return rc > 0? std::wstring(): std::wstring{buffer};
+#elif defined(__APPLE__)
+		char path[MAXPATHLEN] = {0};
+		uint32_t size = MAXPATHLEN;
+		if (_NSGetExecutablePath(path, &size) == 0)
+		{
+			// Strip the executable name to get the directory.
+			char* last_slash = strrchr(path, '/');
+			if (last_slash != NULL)
+				*last_slash = '\0';
+			return UTF8Encoding().Convert(std::string(path));
+		}
+		return L".";
 #else
-		// FIXME: NYI
-		return L"."; // FIXME: Retrieve the executable name by following /proc/self/exe symlink.
+		// Retrieve the executable name by following /proc/self/exe symlink.
+		return L"."; // FIXME: NYI
 #endif
 	}
 
@@ -351,9 +365,21 @@ namespace BearLibTerminal
 	{
 #if defined(_WIN32)
 		return GetModulePath();
+#elif defined(__APPLE__)
+		char path[MAXPATHLEN] = {0};
+		uint32_t size = MAXPATHLEN;
+		if (_NSGetExecutablePath(path, &size) == 0)
+		{
+			std::string full(path);
+			size_t last_slash = full.find_last_of('/');
+			if (last_slash != std::string::npos)
+				full = full.substr(last_slash + 1);
+			return UTF8Encoding().Convert(full);
+		}
+		return L"";
 #else
 		// Linux version using /proc/self/stat file with the information about
-		// currently cunning process.
+		// currently running process.
 
 		std::ifstream stat("/proc/self/stat");
 		if (!stat.good())

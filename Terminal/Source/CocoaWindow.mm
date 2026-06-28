@@ -116,11 +116,11 @@ namespace BearLibTerminal
         {0x41, TK_KP_PERIOD},
         {0x43, TK_KP_MULTIPLY},
         {0x45, TK_KP_PLUS},
-        // {0x47, kVK_ANSI_KeypadClear},
+        {0x47, TK_KP_5},       // kVK_ANSI_KeypadClear -> KP 5 (matching WinAPI's VK_CLEAR)
         {0x4B, TK_KP_DIVIDE},
         {0x4C, TK_KP_ENTER},
         {0x4E, TK_KP_MINUS},
-        // {0x51, kVK_ANSI_KeypadEquals},
+        {0x51, TK_EQUALS},     // kVK_ANSI_KeypadEquals -> equals (matching X11's XK_KP_Equal)
         {0x52, TK_KP_0},
         {0x53, TK_KP_1},
         {0x54, TK_KP_2},
@@ -505,7 +505,18 @@ namespace BearLibTerminal
     
     void CocoaWindow::SetIcon(const std::wstring& filename)
     {
-        // Is it even implementable?
+        if (filename == L"default" || filename == L":default_icon")
+        {
+            // Restore the default application icon.
+            [NSApp setApplicationIconImage:nil];
+            return;
+        }
+
+        std::string u8 = UTF8Encoding().Convert(filename);
+        NSString* path = [NSString stringWithUTF8String:u8.c_str()];
+        NSImage* icon = [[NSImage alloc] initWithContentsOfFile:path];
+        if (icon != nil)
+            [NSApp setApplicationIconImage:icon];
     }
     
     void CocoaWindow::SetClientSize(const Size& size)
