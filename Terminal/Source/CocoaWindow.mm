@@ -397,11 +397,11 @@ namespace BearLibTerminal
         m_impl->m_autorelease_pool = [[NSAutoreleasePool alloc] init];
 
         NSUInteger styleMask =
-            NSTitledWindowMask|
-            NSClosableWindowMask|
-            NSMiniaturizableWindowMask;
+            NSWindowStyleMaskTitled|
+            NSWindowStyleMaskClosable|
+            NSWindowStyleMaskMiniaturizable;
         m_impl->m_window = [[CocoaTerminalWindow alloc] initWithImpl:m_impl.get() styleMask:styleMask];
-        [m_impl->m_window setBackgroundColor:[NSColor blueColor]];
+        [m_impl->m_window setBackgroundColor:[NSColor blackColor]];
         [m_impl->m_window setAcceptsMouseMovedEvents:YES];
         [m_impl->m_window setDelegate:[[CocoaTerminalWindowDelegate alloc] initWithImpl:m_impl.get()]];
         
@@ -444,6 +444,17 @@ namespace BearLibTerminal
         [NSApp setMainMenu:bar];
         NSMenuItem* appMenuItem = [bar addItemWithTitle:@"" action:NULL keyEquivalent:@""];
         NSMenu* appMenu = [[NSMenu alloc] init];
+        [appMenu addItemWithTitle:@"Hide"
+                           action:@selector(hide:)
+                    keyEquivalent:@"h"];
+        [appMenu addItemWithTitle:@"Hide Others"
+                           action:@selector(hideOtherApplications:)
+                    keyEquivalent:@"h"
+         ].keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagOption;
+        [appMenu addItemWithTitle:@"Show All"
+                           action:@selector(unhideAllApplications:)
+                    keyEquivalent:@""];
+        [appMenu addItem:[NSMenuItem separatorItem]];
         [appMenu addItemWithTitle:@"Quit" action:@selector(terminate:) keyEquivalent:@"q"];
         [appMenuItem setSubmenu:appMenu];
     }
@@ -600,12 +611,12 @@ namespace BearLibTerminal
         // Window style that actually make window resizeable.
         if (resizeable)
         {
-            [m_impl->m_window setStyleMask:[m_impl->m_window styleMask] | NSResizableWindowMask];
+            [m_impl->m_window setStyleMask:[m_impl->m_window styleMask] | NSWindowStyleMaskResizable];
             ApplySizeHints();
         }
         else
         {
-            [m_impl->m_window setStyleMask:[m_impl->m_window styleMask] & ~NSResizableWindowMask];
+            [m_impl->m_window setStyleMask:[m_impl->m_window styleMask] & ~NSWindowStyleMaskResizable];
         }
         
         m_impl->m_resizeable = resizeable;
@@ -630,7 +641,7 @@ namespace BearLibTerminal
 
             // Switch to a borderless window that covers the entire screen.
             // This matches the behaviour of the X11 and WinAPI backends.
-            [m_impl->m_window setStyleMask:NSBorderlessWindowMask];
+            [m_impl->m_window setStyleMask:NSWindowStyleMaskBorderless];
             [m_impl->m_window setFrame:screenFrame display:YES];
             [m_impl->m_window setLevel:NSMainMenuWindowLevel + 1];
             [m_impl->m_window makeKeyAndOrderFront:nil];
