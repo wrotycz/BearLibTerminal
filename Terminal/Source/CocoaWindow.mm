@@ -510,13 +510,16 @@ namespace BearLibTerminal
     
     void CocoaWindow::SetClientSize(const Size& size)
     {
+        m_client_size = size;
+        if (m_fullscreen)
+            return; // Don't resize — fullscreen window must stay at screen size.
+
         NSRect frame = [m_impl->m_window frame];
         NSRect next = NSMakeRect(0, 0, size.width, size.height);
         next = [m_impl->m_window frameRectForContentRect:next];
         frame.origin.y += (frame.size.height - next.size.height);
         frame.size = next.size;
         [m_impl->m_window setFrame:frame display:YES];
-        m_client_size = size;
     }
     
     void CocoaWindow::Show()
